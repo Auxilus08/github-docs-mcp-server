@@ -1,0 +1,101 @@
+# Environment file - copy from .env.example and fill in your values
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+.coverage
+.pytest_cache/
+htmlcov/
+.tox/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Cache
+.cache/
+cache/
+.transformers_cache/
+model_cache/
+embeddings_cache.pkl
+*.pkl
+*.cache
+
+# Temporary files
+tmp/
+temp/
+
+# Project specific
+test_error_handling_results.json
+*.test.log
+test_results/
+
+# API Keys and secrets
+.env.local
+.env.production
+secrets.json
+config.local.json
+
+# Docker
+docker-compose.override.yml
+
+# Model and AI cache files
+.sentence_transformers/
+.openai_cache/
+
+# Windows specific
+*.tmp
+*.temp
+Desktop.ini
+$RECYCLE.BIN/
+
+# Additional Python
+.mypy_cache/
+.pytest_cache/
+.coverage.*
+*.cover
+.hypothesis/
