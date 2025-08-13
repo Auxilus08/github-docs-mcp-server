@@ -27,7 +27,15 @@ class Settings(BaseSettings):
     log_level: str = Field(default="info", description="Logging level")
     
     # Database Configuration
-    database_url: str = Field(default="sqlite+aiosqlite:///./github_docs.db", description="Database URL")
+    database_url: str = Field(default="sqlite+aiosqlite:///./github_docs.db", description="Database URL (SQLite for development, PostgreSQL for production)")
+    database_pool_size: int = Field(default=5, description="Database connection pool size")
+    database_pool_max_overflow: int = Field(default=10, description="Database connection pool max overflow")
+    database_pool_timeout: int = Field(default=30, description="Database connection pool timeout")
+    
+    # Semantic Search Configuration
+    semantic_search_enabled: bool = Field(default=True, description="Enable semantic search features")
+    semantic_batch_size: int = Field(default=50, description="Batch size for embedding generation")
+    semantic_index_timeout: int = Field(default=300, description="Timeout for repository indexing in seconds")
     
     # MCP Server Configuration
     mcp_server_name: str = Field(default="github-docs-qa", description="MCP server name")

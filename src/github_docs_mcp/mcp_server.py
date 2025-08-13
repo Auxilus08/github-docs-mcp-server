@@ -10,6 +10,8 @@ from github_docs_mcp.config import settings
 from github_docs_mcp.github_client import GitHubClient
 from github_docs_mcp.openai_service import OpenAIService
 from github_docs_mcp.hybrid_scorer import HybridRelevanceScorer, EnhancedSearchResult
+from github_docs_mcp.semantic_search import SemanticSearchService
+from github_docs_mcp.database import DatabaseManager
 from github_docs_mcp.models import (
     QuestionRequest, QuestionResponse, SourceReference, SearchResult,
     MCPToolDefinition, DocumentContent, IssueInfo, CodeSnippet
@@ -30,15 +32,22 @@ class MCPServer:
             semantic_weight=settings.semantic_weight,
             cache_dir=settings.embedding_cache_dir
         )
+        self.db_manager = DatabaseManager()
+        self.semantic_search = SemanticSearchService(
+            db_manager=self.db_manager,
+            model_name=settings.semantic_model_name
+        )
         self.cache: Dict[str, Any] = {}
         self.initialized = False
         
     async def initialize(self):
         """Initialize the MCP server."""
         if not self.initialized:
+            await self.db_manager.initialize()
             await self.github_client.initialize()
             await self.openai_service.initialize()
             await self.hybrid_scorer.initialize()
+            await self.semantic_search.initialize()
             self.initialized = True
             logger.info("MCP Server initialized")
             
@@ -47,6 +56,8 @@ class MCPServer:
         await self.github_client.cleanup()
         await self.openai_service.cleanup()
         await self.hybrid_scorer.cleanup()
+        await self.semantic_search.cleanup()
+        await self.db_manager.cleanup()
         self.initialized = False
         logger.info("MCP Server cleaned up")
         
@@ -391,6 +402,91 @@ class MCPServer:
         avg_relevance = sum(source.relevance_score for source in sources) / len(sources)
         return min(avg_relevance * 2, 1.0)  # Scale and cap at 1.0
         
+    async def search_documents(self, repository: str, query: str,
+                             max_results: int = 10, min_similarity: float = 0.3,
+                             document_types: Optional[List[str]] = None,
+                             client_info: Optional[Dict[str, Any]] = None) -> List[SearchResult]:
+        """Search documents using semantic similarity."""
+        try:
+            if "/" not in repository:
+                raise ValueError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+                
+            # Validate repository exists
+            owner, repo = repository.split("/", 1)
+            try:
+                await self.github_client.get_repository_info(owner, repo)
+            except Exception as e:
+                if "not found" in str(e).lower() or "404" in str(e):
+                    from github_docs_mcp.exceptions import RepositoryNotFoundError
+                    raise RepositoryNotFoundError(repository)
+                raise
+                
+            # Use semantic search service
+            results = await self.semantic_search.search_documents(
+                repository=repository,
+                query=query,
+                max_results=max_results,
+                min_similarity=min_similarity,
+                document_types=document_types,
+                client_info=client_info
+            )
+            
+            return results
+            
+        except Exception as e:
+            logger.error(f"Error searching documents: {e}")
+            raise
+            
+    async def index_repository(self, repository: str, force_reindex: bool = False) -> Dict[str, Any]:
+        """Index a repository for semantic search."""
+        try:
+            if "/" not in repository:
+                raise ValueError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+                
+            # Validate repository exists
+            owner, repo = repository.split("/", 1)
+            try:
+                await self.github_client.get_repository_info(owner, repo)
+            except Exception as e:
+                if "not found" in str(e).lower() or "404" in str(e):
+                    from github_docs_mcp.exceptions import RepositoryNotFoundError
+                    raise RepositoryNotFoundError(repository)
+                raise
+                
+            # Use semantic search service
+            result = await self.semantic_search.index_repository(repository, force_reindex)
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error indexing repository: {e}")
+            raise
+            
+    async def get_repository_index_status(self, repository: str) -> Dict[str, Any]:
+        """Get indexing status for a repository."""
+        try:
+            if "/" not in repository:
+                raise ValueError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+                
+            result = await self.semantic_search.get_repository_status(repository)
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error getting repository status: {e}")
+            raise
+            
+    async def delete_repository_index(self, repository: str) -> bool:
+        """Delete all indexed data for a repository."""
+        try:
+            if "/" not in repository:
+                raise ValueError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+                
+            result = await self.semantic_search.delete_repository_index(repository)
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error deleting repository index: {e}")
+            raise
+        
     async def get_available_tools(self) -> List[MCPToolDefinition]:
         """Get list of available MCP tools."""
         return [
@@ -415,6 +511,61 @@ class MCPServer:
                         "include_code": True,
                         "include_issues": False
                     }
+                ]
+            ),
+            MCPToolDefinition(
+                name="search_docs",
+                description="Search repository documents using semantic similarity",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "repository": {"type": "string", "description": "Repository in format 'owner/repo'"},
+                        "query": {"type": "string", "description": "Search query"},
+                        "max_results": {"type": "integer", "default": 10},
+                        "min_similarity": {"type": "number", "default": 0.3},
+                        "document_types": {"type": "array", "items": {"type": "string"}, "description": "Filter by document types"}
+                    },
+                    "required": ["repository", "query"]
+                },
+                examples=[
+                    {
+                        "repository": "microsoft/vscode",
+                        "query": "extension development guide",
+                        "max_results": 5,
+                        "min_similarity": 0.4
+                    }
+                ]
+            ),
+            MCPToolDefinition(
+                name="index_repository",
+                description="Index a repository for semantic search",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "repository": {"type": "string", "description": "Repository in format 'owner/repo'"},
+                        "force_reindex": {"type": "boolean", "default": False}
+                    },
+                    "required": ["repository"]
+                },
+                examples=[
+                    {
+                        "repository": "microsoft/vscode",
+                        "force_reindex": False
+                    }
+                ]
+            ),
+            MCPToolDefinition(
+                name="repository_status",
+                description="Get indexing status for a repository",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "repository": {"type": "string", "description": "Repository in format 'owner/repo'"}
+                    },
+                    "required": ["repository"]
+                },
+                examples=[
+                    {"repository": "microsoft/vscode"}
                 ]
             ),
             MCPToolDefinition(
@@ -454,6 +605,12 @@ class MCPServer:
         """Call a specific MCP tool with parameters."""
         if tool_name == "ask_question":
             return await self.process_question(**params)
+        elif tool_name == "search_docs":
+            return await self.search_documents(**params)
+        elif tool_name == "index_repository":
+            return await self.index_repository(**params)
+        elif tool_name == "repository_status":
+            return await self.get_repository_index_status(**params)
         elif tool_name == "get_repository_info":
             owner = params["owner"]
             repo = params["repo"]
@@ -479,5 +636,10 @@ class MCPServer:
                 "status": "healthy" if hasattr(self.github_client, 'session') and self.github_client.session is not None else "not_initialized"
             },
             "openai_service": await self.openai_service.health_check(),
-            "hybrid_scorer": self.hybrid_scorer.get_stats()
+            "hybrid_scorer": self.hybrid_scorer.get_stats(),
+            "semantic_search": {
+                "initialized": self.semantic_search.initialized,
+                "status": "healthy" if self.semantic_search.initialized else "not_initialized",
+                "model": self.semantic_search.model_name
+            }
         }

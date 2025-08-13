@@ -276,6 +276,159 @@ async def get_repository_info(request: Request, owner: str, repo: str):
         raise error
 
 
+@app.post("/search_docs/{repository:path}")
+async def search_documents(request: Request, repository: str, query: str, 
+                         max_results: int = 10, min_similarity: float = 0.3,
+                         document_types: str = None):
+    """Search repository documents using semantic similarity."""
+    start_time = datetime.utcnow()
+    
+    try:
+        logger.info(f"Semantic search request from {request.client.host if request.client else 'unknown'}")
+        
+        # Validate repository format
+        if "/" not in repository:
+            raise ValidationError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+        
+        # Parse document types if provided
+        doc_types = None
+        if document_types:
+            doc_types = [t.strip() for t in document_types.split(",") if t.strip()]
+        
+        # Extract client info for analytics
+        client_info = {
+            "ip": request.client.host if request.client else None,
+            "user_agent": request.headers.get("user-agent")
+        }
+        
+        logger.info(f"Searching documents in {repository} for: '{query[:50]}...'")
+        
+        results = await mcp_server.search_documents(
+            repository=repository,
+            query=query,
+            max_results=max_results,
+            min_similarity=min_similarity,
+            document_types=doc_types,
+            client_info=client_info
+        )
+        
+        processing_time = (datetime.utcnow() - start_time).total_seconds() * 1000
+        logger.info(f"Document search completed in {processing_time:.0f}ms: {len(results)} results")
+        
+        return {
+            "repository": repository,
+            "query": query,
+            "results": results,
+            "total_results": len(results),
+            "processing_time_ms": processing_time
+        }
+        
+    except ValidationError as e:
+        log_validation_error(e, {"repository": repository, "query": query})
+        raise e
+    except Exception as e:
+        context = {
+            "repository": repository,
+            "query": query[:100] if query else "empty",
+            "processing_time_ms": (datetime.utcnow() - start_time).total_seconds() * 1000
+        }
+        error = ErrorHandler.handle_processing_error(e, "document_search", context)
+        logger.error(f"Document search failed: {error.message}")
+        raise error
+
+
+@app.post("/index/{repository:path}")
+async def index_repository(request: Request, repository: str, force_reindex: bool = False):
+    """Index a repository for semantic search."""
+    start_time = datetime.utcnow()
+    
+    try:
+        logger.info(f"Repository indexing request from {request.client.host if request.client else 'unknown'}")
+        
+        # Validate repository format
+        if "/" not in repository:
+            raise ValidationError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+        
+        logger.info(f"Indexing repository {repository} (force_reindex={force_reindex})")
+        
+        result = await mcp_server.index_repository(
+            repository=repository,
+            force_reindex=force_reindex
+        )
+        
+        processing_time = (datetime.utcnow() - start_time).total_seconds() * 1000
+        logger.info(f"Repository indexing completed in {processing_time:.0f}ms")
+        
+        return result
+        
+    except ValidationError as e:
+        log_validation_error(e, {"repository": repository, "force_reindex": force_reindex})
+        raise e
+    except Exception as e:
+        context = {
+            "repository": repository,
+            "force_reindex": force_reindex,
+            "processing_time_ms": (datetime.utcnow() - start_time).total_seconds() * 1000
+        }
+        error = ErrorHandler.handle_processing_error(e, "repository_indexing", context)
+        logger.error(f"Repository indexing failed: {error.message}")
+        raise error
+
+
+@app.get("/index_status/{repository:path}")
+async def get_repository_index_status(request: Request, repository: str):
+    """Get indexing status for a repository."""
+    try:
+        logger.info(f"Index status request from {request.client.host if request.client else 'unknown'}")
+        
+        # Validate repository format
+        if "/" not in repository:
+            raise ValidationError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+        
+        logger.info(f"Getting index status for {repository}")
+        
+        status = await mcp_server.get_repository_index_status(repository=repository)
+        
+        logger.info(f"Successfully retrieved index status for {repository}")
+        return status
+        
+    except ValidationError as e:
+        log_validation_error(e, {"repository": repository})
+        raise e
+    except Exception as e:
+        context = {"repository": repository}
+        error = ErrorHandler.handle_processing_error(e, "index_status", context)
+        logger.error(f"Index status retrieval failed: {error.message}")
+        raise error
+
+
+@app.delete("/index/{repository:path}")
+async def delete_repository_index(request: Request, repository: str):
+    """Delete all indexed data for a repository."""
+    try:
+        logger.info(f"Index deletion request from {request.client.host if request.client else 'unknown'}")
+        
+        # Validate repository format
+        if "/" not in repository:
+            raise ValidationError(f"Invalid repository format: {repository}. Expected 'owner/repo'")
+        
+        logger.info(f"Deleting index for {repository}")
+        
+        result = await mcp_server.delete_repository_index(repository=repository)
+        
+        logger.info(f"Successfully deleted index for {repository}")
+        return {"repository": repository, "deleted": result}
+        
+    except ValidationError as e:
+        log_validation_error(e, {"repository": repository})
+        raise e
+    except Exception as e:
+        context = {"repository": repository}
+        error = ErrorHandler.handle_processing_error(e, "index_deletion", context)
+        logger.error(f"Index deletion failed: {error.message}")
+        raise error
+
+
 @app.get("/mcp/tools")
 async def get_mcp_tools(request: Request):
     """Get available MCP tools and their descriptions."""

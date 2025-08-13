@@ -16,6 +16,8 @@ aiohttp==3.9.1
 aiosqlite==0.19.0
 sqlalchemy==2.0.23
 alembic==1.13.1
+asyncpg==0.29.0
+psycopg2-binary==2.9.9
 
 # Text Processing & Search
 openai>=1.12.0
